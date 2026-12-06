@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from experiments import bench, registry
-from experiments.common import ImplUnavailable
+from experiments.common import ImplUnavailable, attention_flops, make_qkv, reference_attention
 
 HEADER = ("impl,causal,B,H,T,D,ms,tflops,peak_mem_mb,extra_mem_mb,"
           "max_abs_err_vs_ref,status,note").split(",")
@@ -25,8 +25,10 @@ def read_rows(results_dir):
         for col in NUMERIC:
             assert (r[col] != "") == ok, (col, r)
         assert (r["max_abs_err_vs_ref"] != "") == (ok and int(r["T"]) <= 4096), r
-        if ok:
-            float(r["ms"]), float(r["tflops"])
+        if ok:  # tflops formula, causal halving included
+            B, H, T, D = (int(r[c]) for c in "BHTD")
+            want = attention_flops(B, H, T, D, r["causal"] == "True") / (float(r["ms"]) * 1e-3) / 1e12
+            assert float(r["tflops"]) == pytest.approx(want, rel=1e-6), r
     return rows
 
 
@@ -54,10 +56,32 @@ def test_smoke_files(results_dir):
     for r in rows:
         if r["status"] == "ok":
             assert float(r["max_abs_err_vs_ref"]) < 1e-2, r
+            assert r["note"] == "", r  # unpatched: no VRAM note at smoke sizes
     env = json.loads((results_dir / "env.json").read_text(encoding="utf-8"))
     assert set(env) == ENV_KEYS
     assert env["sweep"]["Ts"] == [256, 512]
     assert (env["sweep"]["warmup"], env["sweep"]["reps"]) == (2, 5)
+
+
+@pytest.mark.cuda
+def test_error_value_is_vs_reference(results_dir, monkeypatch):
+    # zeros output => error must equal max|reference|; catches 0.0 or out-vs-out
+    monkeypatch.setitem(registry.IMPLS, "fake_zeros", zeros)
+    rows = run(results_dir, "--smoke", "--impls", "fake_zeros")
+    assert len(rows) == 4
+    for r in rows:
+        T, causal = int(r["T"]), r["causal"] == "True"
+        want = reference_attention(*make_qkv(1, 8, T, 64, seed=0), causal, 0.125).abs().max().item()
+        assert float(r["max_abs_err_vs_ref"]) == pytest.approx(want, rel=1e-3), r
+
+
+@pytest.mark.cuda
+def test_vram_note(results_dir, monkeypatch):
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda *a: (2**20, 2**20))
+    rows = run(results_dir, "--smoke", "--impls", "naive")  # naive peaks ~11 MiB > 1 MiB
+    assert len(rows) == 4
+    for r in rows:
+        assert r["status"] == "ok" and r["note"] == "peak exceeds VRAM (sysmem fallback?)", r
 
 
 @pytest.mark.cuda
