@@ -9,13 +9,14 @@ import torch
 from experiments.common import time_ms
 
 MIB = 2**20
+DEVICE = "cuda"  # tests set "cpu" (with time_ms patched) to check the arithmetic without a GPU
 
 
 def measure_bandwidth(cap_mib, warmup, reps):
     """GB/s of dst.copy_(src) on one fp16 tensor; bytes = 2 x size (read + write)."""
     free = torch.cuda.mem_get_info()[0]
     size = min(cap_mib * MIB, free // 8) // 2 * 2
-    src = torch.randn(size // 2, device="cuda", dtype=torch.float16)
+    src = torch.randn(size // 2, device=DEVICE, dtype=torch.float16)
     dst = torch.empty_like(src)
     ms = time_ms(lambda: dst.copy_(src), warmup, reps)
     del src, dst
@@ -30,8 +31,8 @@ def measure_matmul(Ns, warmup, reps):
     """Best TFLOP/s of square fp16 a @ b over Ns; FLOPs = 2N^3."""
     results = {}
     for N in Ns:
-        a = torch.randn(N, N, device="cuda", dtype=torch.float16)
-        b = torch.randn(N, N, device="cuda", dtype=torch.float16)
+        a = torch.randn(N, N, device=DEVICE, dtype=torch.float16)
+        b = torch.randn(N, N, device=DEVICE, dtype=torch.float16)
         ms = time_ms(lambda: a @ b, warmup, reps)
         results[N] = 2 * N**3 / (ms * 1e-3) / 1e12
         del a, b

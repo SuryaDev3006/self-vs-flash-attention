@@ -1,10 +1,12 @@
 import csv
 import json
+import struct
 
+import pandas as pd
 import pytest
 
 from experiments import plots
-from experiments.common import attention_flops
+from experiments.common import attention_flops, flash_bytes_ideal, naive_bytes
 
 HEADER = "impl,causal,B,H,T,D,ms,tflops,peak_mem_mb,extra_mem_mb,max_abs_err_vs_ref,status,note".split(",")
 B, H, D = 1, 8, 64
@@ -31,6 +33,8 @@ def _write_bench(path):
         rows.append(_ok("naive", causal, 2048, 0.4, 400.0))
         rows.append(_bad("naive", causal, 4096, "oom", ""))
         rows.append(_bad("naive", causal, 8192, "skipped", "after oom at T=4096"))
+        rows.append(_bad("sdpa_math", causal, 1024, "error", "RuntimeError: boom"))
+        rows.append(_ok("sdpa_math", causal, 2048, 0.3, 300.0))
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(HEADER)
@@ -51,7 +55,39 @@ def test_plots_writes_three_pngs(results_dir, with_env):
 
     assert plots.main(["--results-dir", str(results_dir), "--roofline", str(roof)]) == 0
 
-    for name in ("time_vs_T.png", "memory_vs_T.png", "roofline.png"):
-        png = results_dir / name
-        assert png.exists() and png.stat().st_size > 0, name
-        assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", name
+    sizes = {"time_vs_T.png": plots.VS_T_FIGSIZE, "memory_vs_T.png": plots.VS_T_FIGSIZE,
+             "roofline.png": plots.ROOFLINE_FIGSIZE}
+    for name, (w_in, h_in) in sizes.items():
+        png = (results_dir / name).read_bytes()
+        assert png[:8] == b"\x89PNG\r\n\x1a\n", name
+        width, height = struct.unpack(">II", png[16:24])  # IHDR chunk
+        assert (width, height) == (round(w_in * 150), round(h_in * 150)), name  # SPEC: 150 dpi
+
+
+def test_roofline_points_use_common_formulas():
+    Bq, Hq, Dq = 2, 3, 32  # not the sweep values, so hard-coded B/H/D would fail
+    rows = [  # impl, causal, T, tflops, status
+        ("naive", False, 2048, 1.0, "ok"),
+        ("sdpa_math", False, 4096, 2.0, "ok"),
+        ("triton", False, 8192, 3.0, "ok"),
+        ("sdpa_efficient", False, 2048, 4.0, "ok"),
+        ("triton", True, 2048, 5.0, "ok"),             # causal: excluded
+        ("naive", False, 1024, 6.0, "ok"),             # T not in {2048, 4096, 8192}: excluded
+        ("triton", False, 4096, float("nan"), "oom"),  # not ok: excluded
+    ]
+    df = pd.DataFrame([dict(impl=i, causal=c, B=Bq, H=Hq, T=T, D=Dq, tflops=t, status=s)
+                       for i, c, T, t, s in rows])
+
+    def ai(T, nbytes):  # x = non-causal FLOPs / bytes, per SPEC §3 and the brief
+        return attention_flops(Bq, Hq, T, Dq, False) / nbytes(Bq, Hq, T, Dq)
+
+    expected = {
+        ("naive", 2048): (ai(2048, naive_bytes), 1.0),
+        ("sdpa_math", 4096): (ai(4096, naive_bytes), 2.0),
+        ("triton", 8192): (ai(8192, flash_bytes_ideal), 3.0),
+        ("sdpa_efficient", 2048): (ai(2048, flash_bytes_ideal), 4.0),
+    }
+    got = {(impl, T): (x, y) for impl, T, x, y in plots.roofline_points(df)}
+    assert got.keys() == expected.keys()
+    for k, (x, y) in expected.items():
+        assert got[k] == (pytest.approx(x), pytest.approx(y)), k

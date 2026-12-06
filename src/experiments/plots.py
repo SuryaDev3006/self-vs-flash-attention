@@ -18,6 +18,8 @@ STATUS_MARKERS = {"oom": dict(marker="x", s=60), "unavailable": dict(marker="o",
 NAIVE_TRAFFIC = {"naive", "sdpa_math"}
 ROOFLINE_TS = {2048, 4096, 8192}
 DPI = 150
+VS_T_FIGSIZE = (14, 5)
+ROOFLINE_FIGSIZE = (8, 6)
 
 
 def _color(key):
@@ -41,10 +43,10 @@ def _legend_handles(impls, with_status=True):
 
 def _vs_T_figure(df, column, ylabel, title, hline=None):
     impls = _impl_order(df)
-    fig, axes = plt.subplots(1, 2, figsize=(14, 5), sharey=True, layout="constrained")
+    fig, axes = plt.subplots(1, 2, figsize=VS_T_FIGSIZE, sharey=True, layout="constrained")
     for ax, causal in zip(axes, [False, True]):
         sub = df[df["causal"] == causal]
-        for key in impls:
+        for i, key in enumerate(impls):
             rows = sub[sub["impl"] == key]
             ok = rows[rows["status"] == "ok"].sort_values("T")
             if len(ok):
@@ -52,8 +54,8 @@ def _vs_T_figure(df, column, ylabel, title, hline=None):
             for status, style in STATUS_MARKERS.items():
                 hit = rows[rows["status"] == status]
                 if len(hit):
-                    # x in data coords, y pinned near the bottom edge of the panel.
-                    ax.scatter(hit["T"], [0.03] * len(hit), color=_color(key), clip_on=False,
+                    # x in data coords, y near the bottom edge; per-impl offset so markers at one T don't hide each other.
+                    ax.scatter(hit["T"], [0.03 + 0.03 * i] * len(hit), color=_color(key), clip_on=False,
                                transform=ax.get_xaxis_transform(), zorder=3, **style)
         if hline is not None:
             ax.axhline(hline, ls="--", color="k", lw=1)
@@ -69,35 +71,45 @@ def _vs_T_figure(df, column, ylabel, title, hline=None):
     return fig
 
 
+def roofline_points(df):
+    """[(impl, T, intensity FLOP/byte, TFLOP/s)] for every ok non-causal row with T in ROOFLINE_TS.
+
+    df["causal"] must be bool. FLOPs are the non-causal count; bytes are naive_bytes for NAIVE_TRAFFIC,
+    flash_bytes_ideal for every other impl.
+    """
+    pts = df[(df["status"] == "ok") & ~df["causal"] & df["T"].isin(ROOFLINE_TS)]
+    out = []
+    for r in pts.itertuples():
+        B, H, T, D = int(r.B), int(r.H), int(r.T), int(r.D)
+        nbytes = (naive_bytes if r.impl in NAIVE_TRAFFIC else flash_bytes_ideal)(B, H, T, D)
+        out.append((r.impl, T, attention_flops(B, H, T, D, False) / nbytes, float(r.tflops)))
+    return out
+
+
 def _roofline_figure(df, roof):
     gbs, peak = roof["bandwidth_gbs"], roof["matmul_tflops"]
     ridge = peak * 1e3 / gbs
-    pts = df[(df["status"] == "ok") & (df["causal"] == False) & df["T"].isin(ROOFLINE_TS)]  # noqa: E712
-
-    xs, ys, keys, Ts = [], [], [], []
-    for r in pts.itertuples():
-        B, H, T, D = int(r.B), int(r.H), int(r.T), int(r.D)
-        nbytes = naive_bytes(B, H, T, D) if r.impl in NAIVE_TRAFFIC else flash_bytes_ideal(B, H, T, D)
-        xs.append(attention_flops(B, H, T, D, False) / nbytes)
-        ys.append(float(r.tflops))
-        keys.append(r.impl)
-        Ts.append(T)
+    pts = roofline_points(df)
+    xs = [x for _, _, x, _ in pts]
 
     lo, hi = min(xs + [ridge]) / 8, max(xs + [ridge]) * 8
     ai = [lo * (hi / lo) ** (i / 200) for i in range(201)]
-    fig, ax = plt.subplots(figsize=(8, 6))
+    fig, ax = plt.subplots(figsize=ROOFLINE_FIGSIZE)
     ax.plot(ai, [min(gbs * a / 1e3, peak) for a in ai], color="k", lw=2)
-    ax.scatter([ridge], [peak], color="k", marker="D", zorder=3)
+    ax.scatter([ridge], [peak], color="k", marker="D", zorder=5)
     ax.annotate(f"ridge {ridge:.0f} FLOP/byte\n{gbs:.0f} GB/s, {peak:.1f} TFLOP/s", (ridge, peak),
                 textcoords="offset points", xytext=(8, -30), fontsize=8)
-    for x, y, key, T in zip(xs, ys, keys, Ts):
-        ax.scatter([x], [y], color=_color(key), zorder=4)
+    top = {}  # one T label per x position (impls sharing a byte formula share x), at the highest point
+    for key, T, x, y in pts:
+        ax.scatter([x], [y], color=_color(key), zorder=5)
+        top[(T, x)] = max(y, top.get((T, x), y))
+    for (T, x), y in top.items():
         ax.annotate(f"T={T}", (x, y), textcoords="offset points", xytext=(4, 4), fontsize=7)
     ax.text(0.02, 0.98,
             "naive, sdpa_math: x from naive_bytes (lower bound)\n"
             "others: x from flash_bytes_ideal; real flash traffic is above\n"
             "the ideal count, so their true intensity is lower (further left)",
-            transform=ax.transAxes, va="top", fontsize=8,
+            transform=ax.transAxes, va="top", fontsize=8, zorder=1,  # under the data
             bbox=dict(boxstyle="round", fc="white", ec="0.7"))
     ax.set_xscale("log")
     ax.set_yscale("log")
@@ -105,8 +117,9 @@ def _roofline_figure(df, roof):
     ax.set_ylabel("throughput (TFLOP/s)")
     ax.set_title(f"Roofline, non-causal, T in {sorted(ROOFLINE_TS)}")
     ax.grid(True, which="both", alpha=0.3)
-    shown = [k for k in _impl_order(df) if k in keys]
-    ax.legend(handles=_legend_handles(shown, with_status=False), fontsize=8, loc="lower right")
+    shown = [k for k in _impl_order(df) if k in {p[0] for p in pts}]
+    if shown:
+        ax.legend(handles=_legend_handles(shown, with_status=False), fontsize=8, loc="lower right")
     fig.tight_layout()
     return fig
 
