@@ -8,7 +8,7 @@ SM_SCALE = 0.125
 
 @pytest.mark.cuda
 @pytest.mark.parametrize("causal", [False, True])
-@pytest.mark.parametrize("T", [64, 128, 1000])
+@pytest.mark.parametrize("T", [1, 64, 65, 128, 1000])
 def test_matches_reference(T, causal):
     from experiments.attn_triton import attention
     q, k, v = make_qkv(1, 2, T, 64, seed=0)
