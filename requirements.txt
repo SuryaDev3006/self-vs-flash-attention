@@ -1,13 +1,3 @@
-# flashbench: Python 3.12, Windows, RTX 4050 (CUDA 12.8 driver or newer)
-#
-# Install into the shared venv from the repo root (Git Bash):
-#   uv pip install --python C:/Python/venvs/q5/Scripts/python.exe -r requirements.txt --torch-backend cu128
-#
-# --torch-backend cu128 makes uv fetch the CUDA build of torch.
-# Without it, Windows gets the CPU-only build and torch.cuda.is_available() is False.
-# If nvidia-smi shows CUDA 12.6 or 12.7, use --torch-backend cu126 instead.
-
-# torch and triton-windows must match: torch 2.10 pairs with triton-windows 3.6.
 torch==2.10.*
 triton-windows>=3.6,<3.7; sys_platform == "win32"
 
