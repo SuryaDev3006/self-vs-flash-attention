@@ -51,7 +51,7 @@ Every status must be ok or unavailable.
 ## Must not
 - run the full sweep;
 - write to `results/`;
-- start subprocesses in tests;
+- run the CLI as a subprocess in tests (`python -m experiments.bench`);
 - touch files you don't own;
 - silently fall back to another SDPA backend.
 

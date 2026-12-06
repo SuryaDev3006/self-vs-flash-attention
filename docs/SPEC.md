@@ -99,7 +99,7 @@ For each (impl, causal, T):
 | triton_version | `triton.__version__`, or null if triton doesn't import |
 | python_version | `platform.python_version()` |
 | os | `platform.platform()` |
-| driver_version | `nvidia-smi --query-gpu=driver_version --format=csv,noheader` stripped, or null on any failure |
+| driver_version | `nvidia-smi --query-gpu=driver_version --format=csv,noheader` stripped, run with `timeout=5`; null on any failure, timeout included |
 | import_errors | `dict(registry.IMPORT_ERRORS)` |
 | sdpa_unavailable | {key: reason} for each sdpa_* key in registry.IMPLS whose call on `make_qkv(1, 1, 128, 64, seed=0)`, causal=False, raises ImplUnavailable |
 | sweep | {"B", "H", "D", "sm_scale", "Ts", "causal", "impls", "warmup", "reps", "smoke"}: the values actually used |
@@ -113,7 +113,7 @@ For each (impl, causal, T):
 ## 6. Command-line interface (run from the repo/worktree root)
 
 Every CLI module has `main(argv: list[str] | None = None) -> int` (argparse) and `if __name__ == "__main__": raise SystemExit(main())`.
-Tests call `main([...])` in-process; they never start a subprocess.
+Tests call `main([...])` in-process; they never run a CLI module as a subprocess (`python -m experiments...`). Code under test may call external tools, e.g. `nvidia-smi` for `driver_version`.
 
 - `PYTHONPATH=src <python> -m experiments.bench [--smoke] [--out-dir results] [--impls a,b] [--max-T N] [--causal both|true|false]`
   - --smoke: T ≤ 512, warmup=2, reps=5. --max-T N keeps T ≤ N, and with --smoke the lower limit wins.
