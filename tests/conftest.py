@@ -3,7 +3,8 @@ import torch
 
 
 def pytest_collection_modifyitems(config, items):
-    if torch.cuda.is_available():
+    # device_count too: with CUDA_VISIBLE_DEVICES="" is_available() can still be True.
+    if torch.cuda.is_available() and torch.cuda.device_count() > 0:
         return
     skip = pytest.mark.skip(reason="needs a CUDA GPU")
     for item in items:
