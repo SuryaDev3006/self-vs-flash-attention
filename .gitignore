@@ -14,4 +14,4 @@ wheels/
 results/
 __pycache__/
 .pytest_cache/
-check_triton.py
+test_triton.py
