@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from experiments!")
+"""flashbench: attention implementations, benchmark and roofline."""
