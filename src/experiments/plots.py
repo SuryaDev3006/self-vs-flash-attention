@@ -62,6 +62,8 @@ def _vs_T_figure(df, column, ylabel, title, hline=None):
             ax.text(0.01, hline, f" GPU total {hline:.0f} MiB", transform=ax.get_yaxis_transform(),
                     va="bottom", fontsize=8)
         ax.set_xscale("log", base=2)
+        # Status markers use an axes-y transform, so autoscale ignores them: span every row's T explicitly.
+        ax.set_xlim(df["T"].min() / 2**0.25, df["T"].max() * 2**0.25)
         ax.set_yscale("log")
         ax.set_xlabel("sequence length T (tokens)")
         ax.set_title(f"{title}, {'causal' if causal else 'non-causal'}")
@@ -106,9 +108,11 @@ def _roofline_figure(df, roof):
     for (T, x), y in top.items():
         ax.annotate(f"T={T}", (x, y), textcoords="offset points", xytext=(4, 4), fontsize=7)
     ax.text(0.02, 0.98,
-            "naive, sdpa_math: x from naive_bytes (lower bound)\n"
-            "others: x from flash_bytes_ideal; real flash traffic is above\n"
-            "the ideal count, so their true intensity is lower (further left)",
+            "x = FLOPs / bytes, with bytes a lower bound on traffic,\n"
+            "so each x is an upper bound on true intensity:\n"
+            "  naive, sdpa_math: naive_bytes\n"
+            "  others: flash_bytes_ideal; real flash traffic is above\n"
+            "  the ideal count, so true intensity is lower (further left)",
             transform=ax.transAxes, va="top", fontsize=8, zorder=1,  # under the data
             bbox=dict(boxstyle="round", fc="white", ec="0.7"))
     ax.set_xscale("log")
@@ -124,7 +128,7 @@ def _roofline_figure(df, roof):
     return fig
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Plot bench.csv and roofline.json.")
     p.add_argument("--results-dir", default="results")
     p.add_argument("--roofline", default="results/roofline.json")

@@ -37,6 +37,9 @@
   implementation's colour near the bottom edge (x in data coordinates, y in axes coordinates). Each implementation
   gets its own height (0.03 + 0.03·index in axes units), so markers at the same T don't hide each other. `skipped`
   and `error` rows are not drawn. memory_vs_T gets the same markers ("same layout").
+- Matplotlib's autoscale ignores those markers (because of their mixed transform), so both panels' T range is set
+  explicitly to span every row's T in bench.csv, with a quarter-octave margin. Markers can't fall outside the panel,
+  and both panels share one T range. `test_status_markers_inside_panel_T_range` covers this.
 - The legend for the time/memory figures sits outside the panels on the right, so it never covers data or the VRAM line.
 - roofline.png:
   - There is one `T=<N>` label per x position, at its highest point. Implementations that share a byte formula
@@ -45,6 +48,9 @@
   - The legend lists only implementations that have a point, and is left out when there are none. With no points
     the figure still draws the roofs and the ridge.
   - The x range is [min(AI, ridge)/8, max(AI, ridge)·8].
+  - The on-plot note says x = FLOPs / bytes, where bytes is a lower bound on traffic, so each x is an upper bound on
+    intensity. It also says which byte formula each implementation uses and that real flash traffic is above the
+    ideal count.
   - The traffic note sits under the data (zorder 1), and the ridge marker and points are drawn at zorder 5, so the
     note can't hide them.
 - `causal` is parsed with `== "True"` rather than relying on pandas' bool inference.
@@ -61,10 +67,6 @@ None.
 - On roofline.png, flash-style points use `flash_bytes_ideal`, so their x is an upper bound on true intensity (the
   figure says so). Naive and sdpa_math points use `naive_bytes`, which is a lower bound on their traffic, so their x
   is also an upper bound.
-- The T-axis range of the time/memory panels is set only by `ok` rows. An oom/unavailable marker at a T beyond every
-  `ok` row in that panel can fall outside it. The full sweep should not trigger this, because sdpa_efficient and
-  triton are expected to reach the largest T, but a filtered `--impls` run could.
-- `main(argv=None)` has no type annotations. It behaves as SPEC §6 requires but is not written word for word.
 
 ## Commands (from the worktree root, Git Bash)
     C:/Python/Experiments/.venv/Scripts/python.exe -m pytest tests/test_roofline.py tests/test_plots.py -q

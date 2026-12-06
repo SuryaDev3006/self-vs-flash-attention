@@ -91,3 +91,17 @@ def test_roofline_points_use_common_formulas():
     assert got.keys() == expected.keys()
     for k, (x, y) in expected.items():
         assert got[k] == (pytest.approx(x), pytest.approx(y)), k
+
+
+def test_status_markers_inside_panel_T_range():
+    # Only ok row is at T=1024; oom/unavailable sit at larger T. The panel must still span them.
+    df = pd.DataFrame([
+        dict(impl="naive", causal=False, T=1024, ms=0.1, status="ok"),
+        dict(impl="naive", causal=False, T=32768, ms=float("nan"), status="oom"),
+        dict(impl="sdpa_flash", causal=True, T=16384, ms=float("nan"), status="unavailable"),
+    ])
+    fig = plots._vs_T_figure(df, "ms", "time (ms)", "Time")
+    for ax in fig.axes:
+        lo, hi = ax.get_xlim()
+        assert lo < 1024 and hi > 32768
+    plots.plt.close(fig)

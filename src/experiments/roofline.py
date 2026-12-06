@@ -44,7 +44,7 @@ def measure_matmul(Ns, warmup, reps):
     return results[best], method
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Measure bandwidth and fp16 matmul peak.")
     p.add_argument("--quick", action="store_true", help="tiny sizes, for tests only")
     p.add_argument("--out", default="results/roofline.json")
