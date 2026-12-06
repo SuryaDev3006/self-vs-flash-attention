@@ -1,0 +1,17 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+.venv/
+.claude/worktrees/
+results/
+__pycache__/
+.pytest_cache/
+check_triton.py
